@@ -7,6 +7,7 @@ interface User {
   name: string;
   email: string;
   role: "admin" | "manager" | "member";
+  avatar_url?: string;
 }
 
 interface Task {
@@ -21,10 +22,10 @@ interface Task {
 
 // Memory database for simulation
 const SEED_USERS: User[] = [
-  { id: 1, name: "Valentina (Admin)", email: "admin@monolito.com", role: "admin" },
-  { id: 2, name: "Santiago (Manager)", email: "manager@monolito.com", role: "manager" },
-  { id: 3, name: "Lucas (Member A)", email: "lucas@monolito.com", role: "member" },
-  { id: 4, name: "Mateo (Member B)", email: "mateo@monolito.com", role: "member" },
+  { id: 1, name: "Valentina (Admin)", email: "admin@monolito.com", role: "admin", avatar_url: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&h=150" },
+  { id: 2, name: "Santiago (Manager)", email: "manager@monolito.com", role: "manager", avatar_url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&h=150" },
+  { id: 3, name: "Lucas (Member A)", email: "lucas@monolito.com", role: "member", avatar_url: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=150&h=150" },
+  { id: 4, name: "Mateo (Member B)", email: "mateo@monolito.com", role: "member", avatar_url: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=150&h=150" },
 ];
 
 let tasks: Task[] = [
@@ -157,6 +158,48 @@ async function startServer() {
   app.get("/api/auth/me", (req, res) => {
     const currentUser = getCurrentUser(req);
     res.json({ authenticated: currentUser !== null, user: currentUser });
+  });
+
+  // Update Profile & Profile Picture
+  app.put("/api/users/profile", (req, res) => {
+    const currentUser = getCurrentUser(req);
+    if (!currentUser) {
+      res.status(401).json({ error: "Debe iniciar sesión para continuar" });
+      return;
+    }
+
+    const { name, avatar_url } = req.body;
+    const userIndex = SEED_USERS.findIndex(u => u.id === currentUser.id);
+    if (userIndex !== -1) {
+      if (name) SEED_USERS[userIndex].name = name;
+      if (avatar_url) SEED_USERS[userIndex].avatar_url = avatar_url;
+      
+      const isCustomUpload = avatar_url && avatar_url.startsWith("data:");
+      const filename = isCustomUpload ? "custom_avatar.png" : "avatar_preset.jpg";
+      const byteSize = isCustomUpload ? Math.floor(avatar_url.length * 0.75) : 8410;
+      const fileKey = `active_storage_blob_key_${Math.random().toString(36).substring(2, 10)}`;
+
+      addRailsLog(
+        "PUT",
+        "/api/profile",
+        "UsersController",
+        "update",
+        currentUser.id,
+        [
+          `SELECT "users".* FROM "users" WHERE "users"."id" = ${currentUser.id} LIMIT 1`,
+          `UPDATE "users" SET "name" = '${SEED_USERS[userIndex].name}' WHERE "users"."id" = ${currentUser.id}`,
+          `# Rails 8 Active Storage - Guardando archivo binario en cache y SQLite`,
+          `INSERT INTO "active_storage_blobs" ("key", "filename", "content_type", "metadata", "byte_size", "checksum", "created_at") VALUES ('${fileKey}', '${filename}', 'image/png', '{}', ${byteSize}, 'chksum_${Math.random().toString(36).substring(2, 5)}', '${new Date().toISOString()}')`,
+          `INSERT INTO "active_storage_attachments" ("name", "record_type", "record_id", "blob_id", "created_at") VALUES ('avatar', 'User', ${currentUser.id}, last_insert_rowid(), '${new Date().toISOString()}')`
+        ],
+        200,
+        JSON.stringify({ name, avatar_url: avatar_url ? `${avatar_url.substring(0, 30)}...` : null })
+      );
+
+      res.json({ message: "Perfil actualizado exitosamente en Rails", user: SEED_USERS[userIndex] });
+    } else {
+      res.status(404).json({ error: "Usuario no encontrado" });
+    }
   });
 
   // Login

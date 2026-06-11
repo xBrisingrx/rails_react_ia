@@ -21,7 +21,10 @@ import {
   Eye, 
   Code,
   Sparkles,
-  Info
+  Info,
+  Camera,
+  UploadCloud,
+  Edit2
 } from "lucide-react";
 import { RAILS_FILES, CodeFile } from "./railsCode";
 
@@ -30,6 +33,7 @@ interface User {
   name: string;
   email: string;
   role: "admin" | "manager" | "member";
+  avatar_url?: string;
 }
 
 interface Task {
@@ -40,8 +44,43 @@ interface Task {
   created_by_id: number;
   assigned_to_id: number | null;
   created_at: string;
-  creator?: { id: number; name: string; role: string };
-  assignee?: { id: number; name: string; role: string } | null;
+  creator?: { id: number; name: string; role: string; avatar_url?: string };
+  assignee?: { id: number; name: string; role: string; avatar_url?: string } | null;
+}
+
+// Elegant Self-contained Role-Gradient Avatar component with fallback
+function UserAvatar({ name, avatarUrl, className = "w-8 h-8", role }: { name: string; avatarUrl?: string; className?: string; role?: string }) {
+  const [hasError, setHasError] = useState(false);
+  const initials = name ? name.split(" ")[0].substring(0, 2).toUpperCase() : "?";
+
+  // Error recovery if Unsplash fails/offline
+  useEffect(() => {
+    setHasError(false);
+  }, [avatarUrl]);
+
+  const getGradient = (r?: string) => {
+    if (r === "admin") return "from-rose-500 to-pink-600";
+    if (r === "manager") return "from-amber-400 to-orange-500";
+    return "from-sky-400 to-indigo-500";
+  };
+
+  if (avatarUrl && !hasError) {
+    return (
+      <img 
+        src={avatarUrl} 
+        alt={name} 
+        referrerPolicy="no-referrer"
+        onError={() => setHasError(true)}
+        className={`${className} rounded-full object-cover border border-slate-800 shadow-sm`}
+      />
+    );
+  }
+  
+  return (
+    <div className={`${className} rounded-full bg-gradient-to-br ${getGradient(role)} flex items-center justify-center text-white font-extrabold text-xs border border-slate-800 shadow-sm tracking-wider uppercase`}>
+      {initials}
+    </div>
+  );
 }
 
 export default function App() {
@@ -57,6 +96,23 @@ export default function App() {
   const [customLoginEmail, setCustomLoginEmail] = useState("");
   const [customLoginPassword, setCustomLoginPassword] = useState("password");
   
+  // Custom Profile Editing states
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [customPictureUrl, setCustomPictureUrl] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Preset Avatars list
+  const presetAvatars = [
+    "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&h=150", // Women 1
+    "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&h=150", // Men 1
+    "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=150&h=150", // Women 2
+    "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=150&h=150", // Men 2
+    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&h=150", // Women 3
+    "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=150&h=150", // Men 3
+  ];
+  
   // Create task inputs
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
@@ -64,12 +120,12 @@ export default function App() {
 
   const logsEndRef = useRef<HTMLDivElement>(null);
 
-  // Available users list
+  // Available users list with matching avatars
   const availableUsers: User[] = [
-    { id: 1, name: "Valentina (Admin)", email: "admin@monolito.com", role: "admin" },
-    { id: 2, name: "Santiago (Manager)", email: "manager@monolito.com", role: "manager" },
-    { id: 3, name: "Lucas (Member A)", email: "lucas@monolito.com", role: "member" },
-    { id: 4, name: "Mateo (Member B)", email: "mateo@monolito.com", role: "member" },
+    { id: 1, name: "Valentina (Admin)", email: "admin@monolito.com", role: "admin", avatar_url: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&h=150" },
+    { id: 2, name: "Santiago (Manager)", email: "manager@monolito.com", role: "manager", avatar_url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&h=150" },
+    { id: 3, name: "Lucas (Member A)", email: "lucas@monolito.com", role: "member", avatar_url: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=150&h=150" },
+    { id: 4, name: "Mateo (Member B)", email: "mateo@monolito.com", role: "member", avatar_url: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=150&h=150" },
   ];
 
   // Load auth state and tasks
@@ -143,6 +199,101 @@ export default function App() {
       }
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  // Synchronize profile inputs when currentUser details change
+  useEffect(() => {
+    if (currentUser) {
+      setProfileName(currentUser.name);
+      setCustomPictureUrl(currentUser.avatar_url || "");
+    } else {
+      setProfileName("");
+      setCustomPictureUrl("");
+      setIsEditingProfile(false);
+    }
+  }, [currentUser]);
+
+  // Rails update profile simulation request
+  const handleUpdateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    try {
+      const res = await fetch("/api/users/profile", {
+        method: "PUT",
+        headers: getHeaders(),
+        body: JSON.stringify({
+          name: profileName,
+          avatar_url: customPictureUrl
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setCurrentUser(data.user);
+        // Persist local storage state as well
+        localStorage.setItem("rails_sim_user_id", JSON.stringify(data.user));
+        setIsEditingProfile(false);
+        fetchTasks(); // update avatars across all task creators/assignees
+        setTimeout(fetchLogs, 150);
+      } else {
+        const err = await res.json();
+        alert(err.error || "No se pudo actualizar la foto de perfil");
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  // Drag and drop / local file selection handlers
+  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (!file.type.startsWith("image/")) {
+        alert("Por favor, seleccione un archivo de imagen válido (.png, .jpg, .gif, .webp)");
+        return;
+      }
+      if (file.size > 2.5 * 1024 * 1024) {
+        alert("La imagen excede el límite de 2.5 MB de persistencia rápida");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setCustomPictureUrl(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(true);
+  };
+
+  const handleDragLeave = () => {
+    setDragOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      if (!file.type.startsWith("image/")) {
+        alert("Únicamente se admiten archivos de tipo imagen");
+        return;
+      }
+      if (file.size > 2.5 * 1024 * 1024) {
+        alert("La imagen excede el límite de 2.5 MB");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setCustomPictureUrl(reader.result as string);
+      };
+      reader.readAsDataURL(file);
     }
   };
 
@@ -386,6 +537,16 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-3 self-stretch md:self-auto justify-end">
+          {currentUser && (
+            <div className="flex items-center gap-2 px-3 py-1 bg-slate-900 border border-slate-800 rounded-lg max-w-[180px] truncate" title="Usuario en sesión">
+              <UserAvatar name={currentUser.name} avatarUrl={currentUser.avatar_url} role={currentUser.role} className="w-6 h-6" />
+              <div className="text-left text-[10px] hidden sm:block truncate">
+                <div className="font-bold text-slate-200 leading-none truncate">{currentUser.name.split(" ")[0]}</div>
+                <div className="text-[8px] text-rose-500 font-bold uppercase mt-0.5">{currentUser.role}</div>
+              </div>
+            </div>
+          )}
+
           <button 
             onClick={resetData}
             title="Restaurar base de datos SQLite virtual"
@@ -457,10 +618,13 @@ export default function App() {
                     <button
                       key={user.id}
                       onClick={() => handleLogin(user)}
-                      className="flex flex-col items-start p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-left hover:border-slate-700 hover:bg-slate-900 transition-all text-xs"
+                      className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60 text-left hover:border-slate-700 hover:bg-slate-900 hover:shadow-inner transition-all text-xs"
                     >
-                      <span className="font-semibold text-white">{user.name}</span>
-                      <span className="text-[10px] text-slate-400 font-mono mt-0.5">role &apos;{user.role}&apos;</span>
+                      <UserAvatar name={user.name} avatarUrl={user.avatar_url} role={user.role} className="w-7 h-7 flex-shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-semibold text-white block truncate leading-tight">{user.name.split(" ")[0]}</span>
+                        <span className="text-[9px] text-slate-400 font-mono block mt-0.5 uppercase tracking-wider">{user.role}</span>
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -496,23 +660,156 @@ export default function App() {
                 </form>
               </div>
             ) : (
-              <div className="bg-slate-900/40 p-3 rounded-lg border border-slate-855 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="bg-slate-800 p-2 rounded">
-                    <UserCheck className="w-5 h-5 text-emerald-400" />
+              <div className="space-y-4">
+                <div className="bg-slate-900/50 p-4 rounded-xl border border-slate-850 flex flex-col gap-4">
+                  {/* Current profile info */}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="relative group">
+                        <UserAvatar name={currentUser.name} avatarUrl={currentUser.avatar_url} role={currentUser.role} className="w-12 h-12" />
+                        <button 
+                          onClick={() => setIsEditingProfile(!isEditingProfile)}
+                          className="absolute -bottom-1 -right-1 bg-rose-600 hover:bg-rose-500 rounded-full p-1 text-white border border-slate-900 transition-transform hover:scale-115 shadow"
+                          title="Cambiar foto de perfil"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-white leading-none flex items-center gap-1.5">
+                          {currentUser.name}
+                        </h4>
+                        <p className="text-[10px] text-slate-400 mt-1 font-mono">{currentUser.email}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1.5">
+                      <button
+                        onClick={handleLogout}
+                        className="flex items-center gap-1.5 text-slate-400 hover:text-rose-400 transition-colors py-1 px-2 rounded hover:bg-rose-500/10 text-xs font-semibold"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Cerrar Sesión
+                      </button>
+                      
+                      <button
+                        onClick={() => setIsEditingProfile(!isEditingProfile)}
+                        className={`flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border transition-colors ${
+                          isEditingProfile 
+                            ? "bg-rose-500/20 text-rose-300 border-rose-500/30" 
+                            : "bg-slate-800 border-slate-700 hover:bg-slate-700 text-slate-300"
+                        }`}
+                      >
+                        <Edit2 className="w-2.5 h-2.5" />
+                        {isEditingProfile ? "Cerrar Editor" : "Editar Foto"}
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-white leading-none">{currentUser.name}</h4>
-                    <p className="text-[10px] text-slate-400 mt-1 font-mono">{currentUser.email}</p>
-                  </div>
+
+                  {/* Profile Editing form drawer */}
+                  {isEditingProfile && (
+                    <form onSubmit={handleUpdateProfile} className="border-t border-slate-800/80 pt-4 space-y-4 text-xs animate-fade-in" id="profile-edit-form">
+                      <h4 className="text-white font-semibold text-xs flex items-center gap-1.5 uppercase tracking-wider text-rose-400">
+                        <Sparkles className="w-3.5 h-3.5 text-rose-500" />
+                        Ajustes del Perfil (Active Storage)
+                      </h4>
+
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Tu Nombre de Usuario</label>
+                        <input 
+                          type="text"
+                          value={profileName}
+                          onChange={(e) => setProfileName(e.target.value)}
+                          required
+                          className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded focus:outline-none focus:border-rose-500 text-slate-200"
+                        />
+                      </div>
+
+                      {/* Selection of preset pictures */}
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Elegir un Avatar Predefinido</label>
+                        <div className="grid grid-cols-6 gap-2">
+                          {presetAvatars.map((url, i) => {
+                            const isSelected = customPictureUrl === url;
+                            return (
+                              <button
+                                type="button"
+                                key={i}
+                                onClick={() => setCustomPictureUrl(url)}
+                                className={`rounded-full overflow-hidden border-2 transition-all hover:scale-105 ${
+                                  isSelected ? "border-rose-500 p-0.5 shadow-md shadow-rose-950" : "border-slate-850 opacity-60 hover:opacity-100"
+                                }`}
+                              >
+                                <img src={url} alt={`Preset ${i+1}`} referrerPolicy="no-referrer" className="w-full h-full rounded-full object-cover" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Premium Drag and drop or Click upload file picker */}
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">O Cargar una Foto desde tu Computador</label>
+                        
+                        <div 
+                          onDragOver={handleDragOver}
+                          onDragLeave={handleDragLeave}
+                          onDrop={handleDrop}
+                          onClick={() => fileInputRef.current?.click()}
+                          className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-1.5 bg-slate-950/40 relative min-h-[90px] ${
+                            dragOver 
+                              ? "border-rose-500 bg-rose-500/5 shadow-inner" 
+                              : "border-slate-800 hover:border-slate-700 hover:bg-slate-950 text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          <input 
+                            type="file"
+                            accept="image/*"
+                            ref={fileInputRef}
+                            onChange={handleImageFileChange}
+                            className="hidden"
+                          />
+                          
+                          <UploadCloud className={`w-6 h-6 ${dragOver ? "text-rose-500 animate-bounce" : "text-slate-500"}`} />
+                          
+                          <div className="text-[11px] leading-tight">
+                            <span className="font-bold text-rose-400">Suelta tu foto aquí</span> o haz clic para subir
+                          </div>
+                          <p className="text-[8px] text-slate-500 font-mono">PNG, JPG, BMP o WEBP (máx 2.5 MB)</p>
+
+                          {/* Float visual indicator if custom base64 loaded */}
+                          {customPictureUrl && customPictureUrl.startsWith("data:") && (
+                            <span className="absolute top-1 right-1.5 text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded px-1.5 font-semibold">
+                              Imagen Cargada ✓
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Save Profile button */}
+                      <div className="flex gap-2 justify-end pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingProfile(false);
+                            // restore values
+                            setProfileName(currentUser.name);
+                            setCustomPictureUrl(currentUser.avatar_url || "");
+                          }}
+                          className="px-3 py-1.5 font-semibold rounded bg-slate-800 hover:bg-slate-750 text-slate-300 transition-colors uppercase text-[10px] tracking-widest"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-3.5 py-1.5 font-bold rounded bg-rose-600 hover:bg-rose-500 text-white transition-colors uppercase text-[10px] tracking-widest"
+                        >
+                          Guardar en Rails
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-                <button
-                  onClick={handleLogout}
-                  className="flex items-center gap-1 text-slate-400 hover:text-rose-400 transition-colors py-1 px-2.5 rounded hover:bg-rose-500/15 text-xs font-semibold"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Cerrar Sesión
-                </button>
               </div>
             )}
           </div>
@@ -663,13 +960,25 @@ export default function App() {
                           </button>
                         </div>
 
-                        {/* Assignee & Creator badges */}
-                        <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400 pt-1 border-t border-slate-900/60 font-mono">
-                          <div>
-                            <span className="text-slate-500">Autor:</span> {task.creator?.name || "Desconocido"}
+                        {/* Assignee & Creator badges with responsive user avatars */}
+                        <div className="grid grid-cols-2 gap-3 text-[10px] text-slate-400 pt-2 border-t border-slate-900/40">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-slate-500 uppercase tracking-wider text-[8px] font-mono">Autor:</span>
+                            <div className="flex items-center gap-1 min-w-0">
+                              <UserAvatar name={task.creator?.name || "User"} avatarUrl={task.creator?.avatar_url} role={task.creator?.role} className="w-5 h-5 flex-shrink-0" />
+                              <span className="text-white font-semibold truncate leading-none">{task.creator?.name}</span>
+                            </div>
                           </div>
-                          <div>
-                            <span className="text-slate-500">Asignatario:</span> {task.assignee?.name || "Sin asignar"}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-slate-500 uppercase tracking-wider text-[8px] font-mono">Asignatario:</span>
+                            {task.assignee ? (
+                              <div className="flex items-center gap-1 min-w-0">
+                                <UserAvatar name={task.assignee.name} avatarUrl={task.assignee.avatar_url} role={task.assignee.role} className="w-5 h-5 flex-shrink-0" />
+                                <span className="text-white font-semibold truncate leading-none">{task.assignee.name}</span>
+                              </div>
+                            ) : (
+                              <span className="text-slate-500 font-medium">Sin asignar</span>
+                            )}
                           </div>
                         </div>
 

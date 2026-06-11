@@ -2,6 +2,9 @@
 class User < ApplicationRecord
   has_secure_password
 
+  # Active Storage attachment for profile picture
+  has_one_attached :avatar
+
   # Roles supporting Pundit policies
   enum :role, { admin: "admin", manager: "manager", member: "member" }, default: "member"
 

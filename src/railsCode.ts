@@ -16,6 +16,9 @@ export const RAILS_FILES: CodeFile[] = [
 class User < ApplicationRecord
   has_secure_password
 
+  # Adjunto de Foto de Perfil con Active Storage de Rails
+  has_one_attached :avatar
+
   # Roles admitidos y controlados mediante Pundit
   enum :role, { admin: "admin", manager: "manager", member: "member" }, default: "member"
 
@@ -108,7 +111,12 @@ class SessionsController < ApplicationController
   # GET /api/sessions/current
   def show_current
     if current_user
-      render json: { authenticated: true, user: current_user.as_json(only: [:id, :name, :email, :role]) }
+      render json: { 
+        authenticated: true, 
+        user: current_user.as_json(only: [:id, :name, :email, :role]).merge(
+          avatar_url: current_user.avatar.attached? ? url_for(current_user.avatar) : nil
+        )
+      }
     else
       render json: { authenticated: false }
     end
@@ -123,7 +131,9 @@ class SessionsController < ApplicationController
       session[:user_id] = user.id
       render json: { 
         message: "Autenticación exitosa", 
-        user: user.as_json(only: [:id, :name, :email, :role]) 
+        user: user.as_json(only: [:id, :name, :email, :role]).merge(
+          avatar_url: user.avatar.attached? ? url_for(user.avatar) : nil
+        )
       }, status: :created
     else
       render json: { error: "Credenciales de correo o contraseña inválidas" }, status: :unprocessable_entity
