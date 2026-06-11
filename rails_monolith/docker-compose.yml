@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - RAILS_ENV=production
+      - RAILS_MAX_THREADS=5
+      - DATABASE_URL=sqlite3:/data/production.sqlite3
+      - SECRET_KEY_BASE=772b1a1ea034bb8f5bebc5905cdde6a2ddbe6a2cc5bb9a2ee6f4e66299fc8c617b075da3d72166e4a2e5d799d3e51edbb26f63f350c38865ad5ad17ba2ca5a91
+    volumes:
+      # Persistent volume for SQLite data so records survive container restarts
+      - sqlite_data:/data
+    restart: always
+
+volumes:
+  sqlite_data:

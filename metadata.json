@@ -1,0 +1,6 @@
+{
+  "name": "Rails React Task Monolith",
+  "description": "Un monolito interactivo de Ruby on Rails y React con SQLite, Pundit para roles, autenticación Rails nativa y despliegue Docker.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
